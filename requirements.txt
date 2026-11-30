@@ -23,6 +23,7 @@ djangorestframework-simplejwt==5.5.0
 
 # Utilities
 pillow==12.2.0
+pillow-heif==1.8.1
 openpyxl==3.1.4
 typing-extensions==4.15.0
 

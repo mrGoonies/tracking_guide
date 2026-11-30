@@ -317,6 +317,10 @@
             cursor: pointer;
         }
         .photo-action:active { background: var(--color-primary-surface); }
+        .photo-action:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
         .photo-action svg { width: 20px; height: 20px; flex: 0 0 auto; }
         .photo-native-input {
             position: absolute;
@@ -384,6 +388,31 @@
             font-size: 13px;
             line-height: 1.45;
         }
+        .photo-picker-status {
+            margin-top: 10px;
+            color: var(--color-text-secondary);
+            font-size: 13px;
+            font-weight: 600;
+            line-height: 1.4;
+        }
+        .photo-picker-status:empty { display: none; }
+        .photo-picker-status.is-error { color: var(--color-danger-text); }
+        .photo-preview-placeholder {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            width: 64px;
+            height: 64px;
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-sm);
+            background: var(--color-surface-muted);
+            color: var(--color-text-secondary);
+            font-size: 10px;
+            font-weight: 800;
+        }
+        .photo-preview-placeholder svg { width: 22px; height: 22px; }
 
         /* Submit */
         .btn-submit {
@@ -507,6 +536,7 @@
             .photo-actions { grid-template-columns: 1fr; }
         }
     </style>
+    <script src="{% static 'guides/js/camera.js' %}" defer></script>
     <script src="{% static 'guides/js/photo-picker.js' %}" defer></script>
 </head>
 <body>
@@ -631,17 +661,17 @@
                             Foto de la guía firmada <span style="color:var(--color-danger-text);">*</span>
                         </h3>
                         <p class="photo-picker-help" id="guidePhotoHelp">
-                            Toma o elige una foto legible. Se enviará por correo en PDF.
+                            Toma o elige una foto legible. Se enviará por correo en PDF. Formatos JPG, PNG, WEBP o HEIC.
                         </p>
                         <input type="file" id="id_foto_guia" name="foto_guia"
-                               accept="image/jpeg,image/png,image/webp"
+                               accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                                class="photo-native-input" data-photo-output
                                aria-labelledby="guidePhotoTitle"
-                               aria-describedby="guidePhotoHelp error_foto_guia">
-                        <input type="file" accept="image/jpeg,image/png,image/webp"
+                               aria-describedby="guidePhotoHelp guidePhotoStatus error_foto_guia">
+                        <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                                capture="environment" class="photo-native-input"
                                data-photo-source="camera" aria-hidden="true" tabindex="-1">
-                        <input type="file" accept="image/jpeg,image/png,image/webp"
+                        <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                                class="photo-native-input" data-photo-source="gallery"
                                aria-hidden="true" tabindex="-1">
                         <div class="photo-actions">
@@ -658,7 +688,8 @@
                             <p class="photo-count" data-photo-count></p>
                             <div class="photo-previews" data-photo-previews></div>
                         </div>
-                        <p class="photo-limit">1 foto, máximo 25 MB. Formatos JPG, PNG o WEBP.</p>
+                        <p class="photo-picker-status" id="guidePhotoStatus" data-photo-status role="status" aria-live="polite"></p>
+                        <p class="photo-limit">1 foto, máximo 25 MB. Formatos JPG, PNG, WEBP o HEIC.</p>
                     </section>
                     <div id="error_foto_guia" class="field-error" data-error-for="foto_guia" role="alert">
                         {% if form.foto_guia.errors %}
@@ -672,17 +703,17 @@
                             <span style="color:var(--color-danger-text);">*</span>
                         </h3>
                         <p class="photo-picker-help" id="evidenceHelp">
-                            Adjunta entre 1 y 5 fotos que demuestren la entrega.
+                            Adjunta entre 1 y 5 fotos que demuestren la entrega. Formatos JPG, PNG, WEBP o HEIC.
                         </p>
                         <input type="file" id="id_fotos_evidencia" name="fotos_evidencia"
-                               accept="image/jpeg,image/png,image/webp" multiple
+                               accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple
                                class="photo-native-input" data-photo-output
                                aria-labelledby="evidenceTitle"
-                               aria-describedby="evidenceHelp error_fotos_evidencia">
-                        <input type="file" accept="image/jpeg,image/png,image/webp"
+                               aria-describedby="evidenceHelp evidencePhotoStatus error_fotos_evidencia">
+                        <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                                capture="environment" class="photo-native-input"
                                data-photo-source="camera" aria-hidden="true" tabindex="-1">
-                        <input type="file" accept="image/jpeg,image/png,image/webp" multiple
+                        <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple
                                class="photo-native-input" data-photo-source="gallery"
                                aria-hidden="true" tabindex="-1">
                         <div class="photo-actions">
@@ -699,7 +730,8 @@
                             <p class="photo-count" data-photo-count></p>
                             <div class="photo-previews" data-photo-previews></div>
                         </div>
-                        <p class="photo-limit">Entre 1 y 5 fotos, máximo 25 MB cada una. Formatos JPG, PNG o WEBP.</p>
+                        <p class="photo-picker-status" id="evidencePhotoStatus" data-photo-status role="status" aria-live="polite"></p>
+                        <p class="photo-limit">Entre 1 y 5 fotos, máximo 25 MB cada una. Formatos JPG, PNG, WEBP o HEIC.</p>
                     </section>
                     <div id="error_fotos_evidencia" class="field-error" data-error-for="fotos_evidencia" role="alert">
                         {% if form.fotos_evidencia.errors %}
@@ -792,8 +824,8 @@
             }
             if (help) {
                 help.textContent = isRejected
-                    ? 'Adjunta entre 1 y 5 fotos que demuestren el motivo o resultado del rechazo.'
-                    : 'Adjunta entre 1 y 5 fotos que demuestren la entrega.';
+                    ? 'Adjunta entre 1 y 5 fotos que demuestren el motivo o resultado del rechazo. Formatos JPG, PNG, WEBP o HEIC.'
+                    : 'Adjunta entre 1 y 5 fotos que demuestren la entrega. Formatos JPG, PNG, WEBP o HEIC.';
             }
         }
 

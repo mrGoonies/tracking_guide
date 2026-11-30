@@ -33,9 +33,9 @@ def _get_latest_stage(guide):
 
 def _generate_pdf_bytes(image_file):
     """Convierte una foto (guía de despacho firmada) a PDF en memoria."""
-    from PIL import Image
+    from PIL import Image, ImageOps
     image_file.seek(0)
-    img = Image.open(image_file)
+    img = ImageOps.exif_transpose(Image.open(image_file))
     if img.mode not in ('RGB', 'L'):
         img = img.convert('RGB')
     buf = io.BytesIO()

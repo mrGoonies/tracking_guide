@@ -1,18 +1,46 @@
 from io import BytesIO
+import atexit
+import shutil
+import tempfile
 import uuid
 from unittest.mock import patch
 
 from PIL import Image
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
 from .forms import UpdateGuideStateForm
-from .models import Client, DispatchGuide, GuideStage
-from .photo_validation import MAX_PHOTO_SIZE, validate_required_evidence
+from .models import Client, DispatchGuide, GuideStage, GuideStagePhoto
+from .photo_validation import (
+    HEIC_CONVERSION_ERROR,
+    INVALID_IMAGE_ERROR,
+    MAX_PHOTO_SIZE,
+    normalize_photos,
+    validate_required_evidence,
+)
 from .workflows import allowed_state_values, validate_state_transition
+
+
+def _heic_upload(name='foto.heic', content_type='image/heic'):
+    buffer = BytesIO()
+    Image.new('RGB', (8, 8), 'white').save(buffer, format='HEIF')
+    return SimpleUploadedFile(name, buffer.getvalue(), content_type)
+
+
+TEST_MEDIA_ROOT = tempfile.mkdtemp(prefix='tracking-guide-tests-')
+atexit.register(shutil.rmtree, TEST_MEDIA_ROOT, ignore_errors=True)
+
+TEST_STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
 
 
 class PhotoValidationTests(SimpleTestCase):
@@ -48,7 +76,10 @@ class PhotoValidationTests(SimpleTestCase):
             'entregada', [self.jpeg_file('guia.jpeg', 'image/jpeg')], [gif]
         )
 
-        self.assertIn('debe ser una imagen JPG, PNG o WEBP', errors['fotos_evidencia'][0])
+        self.assertIn(
+            'debe ser una imagen JPG, PNG, WEBP o HEIC',
+            errors['fotos_evidencia'][0],
+        )
 
     def test_guide_and_evidence_allow_up_to_25_mb_each(self):
         guide = self.jpeg_file('guia.jpeg', 'image/jpeg')
@@ -66,6 +97,45 @@ class PhotoValidationTests(SimpleTestCase):
         errors = validate_required_evidence('entregada', [guide], [evidence])
         self.assertIn('25 MB', errors['foto_guia'][0])
         self.assertIn('25 MB', errors['fotos_evidencia'][0])
+
+    def test_heic_guide_and_evidence_are_accepted(self):
+        self.assertEqual(
+            validate_required_evidence(
+                'entregada', [_heic_upload('guia.heic')], [_heic_upload()]
+            ),
+            {},
+        )
+
+    def test_normalize_photos_converts_heic_to_jpeg(self):
+        normalized, errors = normalize_photos([_heic_upload('guia.heic')])
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(normalized), 1)
+        self.assertTrue(normalized[0].name.endswith('.jpg'))
+        self.assertEqual(normalized[0].content_type, 'image/jpeg')
+        with Image.open(normalized[0]) as image:
+            self.assertEqual(image.format, 'JPEG')
+
+    def test_normalize_photo_keeps_jpeg_untouched(self):
+        original = self.jpeg_file('guia.jpeg', 'image/jpeg')
+        normalized, errors = normalize_photos([original])
+
+        self.assertEqual(errors, [])
+        self.assertIs(normalized[0], original)
+
+    def test_corrupt_heic_returns_conversion_error(self):
+        corrupt = SimpleUploadedFile('rota.heic', b'not-a-heic', 'image/heic')
+        normalized, errors = normalize_photos([corrupt])
+
+        self.assertEqual(normalized, [])
+        self.assertEqual(errors, [HEIC_CONVERSION_ERROR])
+
+    def test_corrupt_non_heic_returns_invalid_image_error(self):
+        corrupt = SimpleUploadedFile('rota.jpg', b'not-an-image', 'image/jpeg')
+        normalized, errors = normalize_photos([corrupt])
+
+        self.assertEqual(normalized, [])
+        self.assertEqual(errors, [INVALID_IMAGE_ERROR])
 
 
 class GuideStateTransitionTests(TestCase):
@@ -302,3 +372,119 @@ class GuideStateTransitionTests(TestCase):
         self.guide.refresh_from_db()
         self.assertEqual(self.guide.estado, 'en_ruta')
         self.assertEqual(self.guide.etapas.count(), stage_count)
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT, STORAGES=TEST_STORAGES)
+class HeicPhotoFlowTests(TestCase):
+    def setUp(self):
+        group = Group.objects.create(name='Transportista')
+        self.carrier = User.objects.create_user('carrier-heic', password='secret')
+        self.carrier.groups.add(group)
+        self.client_record = Client.objects.create(
+            rut='2-7',
+            nombre='Cliente HEIC',
+            direccion_facturacion='Dirección de prueba',
+        )
+        self.guide = DispatchGuide.objects.create(
+            numero_guia='G-HEIC',
+            cliente=self.client_record,
+            direccion_entrega='Dirección de prueba',
+            transportista=self.carrier,
+            estado='en_ruta',
+        )
+        GuideStage.objects.create(guia=self.guide, estado='en_ruta')
+
+    @patch(
+        'guides.views.generate_guide_pdf_backup',
+        return_value=(b'%PDF-1.4', None),
+    )
+    @patch('guides.views.send_coordinator_notification')
+    @patch('guides.views.send_seller_notification')
+    def test_web_heic_upload_is_stored_as_jpeg(
+        self, _send_seller, _send_coordinator, _pdf_backup
+    ):
+        self.client.force_login(self.carrier)
+
+        response = self.client.post(
+            reverse('guide_detail', args=[self.guide.id]),
+            {
+                'operation_id': str(uuid.uuid4()),
+                'nuevo_estado': 'entregada',
+                'foto_guia': _heic_upload('guia.heic'),
+                'fotos_evidencia': _heic_upload('evidencia.heic'),
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+        self.guide.refresh_from_db()
+        self.assertEqual(self.guide.estado, 'entregada')
+
+        stage = self.guide.etapas.get(estado='entregada')
+        guide_photo = stage.fotos.get(categoria='guia')
+        evidence_photo = stage.fotos.get(categoria='cliente')
+        self.assertTrue(guide_photo.foto.name.endswith('.jpg'))
+        self.assertTrue(evidence_photo.foto.name.endswith('.jpg'))
+
+    @patch(
+        'guides.views.generate_guide_pdf_backup',
+        return_value=(b'%PDF-1.4', None),
+    )
+    @patch('guides.views.send_coordinator_notification')
+    @patch('guides.views.send_seller_notification')
+    def test_web_corrupt_heic_returns_field_error(
+        self, _send_seller, _send_coordinator, _pdf_backup
+    ):
+        self.client.force_login(self.carrier)
+
+        response = self.client.post(
+            reverse('guide_detail', args=[self.guide.id]),
+            {
+                'operation_id': str(uuid.uuid4()),
+                'nuevo_estado': 'entregada',
+                'foto_guia': SimpleUploadedFile(
+                    'guia.heic', b'not-a-heic', 'image/heic'
+                ),
+                'fotos_evidencia': _heic_upload('evidencia.heic'),
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn('foto_guia', response.json()['errors'])
+        self.guide.refresh_from_db()
+        self.assertEqual(self.guide.estado, 'en_ruta')
+
+    @patch(
+        'guides.api.views.generate_guide_pdf_backup',
+        return_value=(b'%PDF-1.4', None),
+    )
+    @patch('guides.api.views.send_coordinator_notification')
+    @patch('guides.api.views.send_seller_notification')
+    def test_api_heic_upload_is_stored_as_jpeg(
+        self, _send_seller, _send_coordinator, _pdf_backup
+    ):
+        api = APIClient()
+        api.force_authenticate(self.carrier)
+
+        response = api.post(
+            reverse('api_update_estado', args=[self.guide.id]),
+            {
+                'estado': 'entregada',
+                'foto_guia': _heic_upload('guia.heic'),
+                'fotos_evidencia': _heic_upload('evidencia.heic'),
+            },
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.guide.refresh_from_db()
+        self.assertEqual(self.guide.estado, 'entregada')
+
+        stage = self.guide.etapas.get(estado='entregada')
+        guide_photo = stage.fotos.get(categoria='guia')
+        evidence_photo = stage.fotos.get(categoria='cliente')
+        self.assertTrue(guide_photo.foto.name.endswith('.jpg'))
+        self.assertTrue(evidence_photo.foto.name.endswith('.jpg'))
+

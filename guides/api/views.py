@@ -17,7 +17,7 @@ from guides.services import (
     generate_guide_pdf_backup,
 )
 from guides.workflows import validate_state_transition
-from guides.photo_validation import validate_required_evidence
+from guides.photo_validation import normalize_photos, validate_required_evidence
 from .permissions import IsTransportista
 from .serializers import (
     CustomTokenObtainPairSerializer,
@@ -121,9 +121,26 @@ class UpdateEstadoView(APIView):
                     {'error': 'La evidencia fotográfica es inválida.', 'campos': evidence_errors},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            foto_guia = fotos_guia[0]
-        else:
-            foto_guia = fotos_guia[0] if fotos_guia else None
+
+        # Convierte HEIC/HEIF a JPEG para que el archivo guardado sea
+        # compatible con navegadores, PDF y correos.
+        fotos_guia, guide_errors = normalize_photos(fotos_guia)
+        fotos_evidencia, evidence_errors = normalize_photos(fotos_evidencia)
+        if guide_errors or evidence_errors:
+            campos = {}
+            if guide_errors:
+                campos['foto_guia'] = guide_errors
+            if evidence_errors:
+                campos['fotos_evidencia'] = evidence_errors
+            return Response(
+                {
+                    'error': 'No pudimos procesar una de las fotos.',
+                    'campos': campos,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        foto_guia = fotos_guia[0] if fotos_guia else None
 
         # Guardar etapa, fotos y estado como una sola operación.
         try:

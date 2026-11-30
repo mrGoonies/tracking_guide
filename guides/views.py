@@ -30,7 +30,7 @@ from .utils import get_home_url_for_user, is_transportista, is_coordinador
 from .models import Client, DeletedGuideNumber, DispatchGuide, GuideStage, GuideStagePhoto, Seller
 from .services import send_seller_notification, send_coordinator_notification, generate_guide_pdf_backup
 from .workflows import allowed_state_choices, validate_state_transition
-from .photo_validation import validate_required_evidence
+from .photo_validation import normalize_photos, validate_required_evidence
 
 def home(request):
     if request.user.is_authenticated:
@@ -437,6 +437,16 @@ def guide_detail(request, guide_id):
                 for field, field_errors in evidence_errors.items():
                     for error in field_errors:
                         form.add_error(field, error)
+
+            if not form.errors:
+                # Normaliza HEIC/HEIF a JPEG antes de guardar para que las
+                # fotos sean visibles en cualquier navegador y en el PDF.
+                fotos_guia, guide_errors = normalize_photos(fotos_guia)
+                fotos_evidencia, evidence_errors = normalize_photos(fotos_evidencia)
+                for error in guide_errors:
+                    form.add_error('foto_guia', error)
+                for error in evidence_errors:
+                    form.add_error('fotos_evidencia', error)
 
             if form.errors:
                 pass
