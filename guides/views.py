@@ -190,11 +190,16 @@ def export_route_planning(request):
 
 @admin_or_coordinador_required
 def dashboard(request):
+    today = timezone.localdate()
+    month_start = timezone.make_aware(datetime(today.year, today.month, 1))
+    month_guides = DispatchGuide.objects.filter(fecha_creacion__gte=month_start)
+    month_stages = GuideStage.objects.filter(timestamp__gte=month_start)
+
     total_clients = Client.objects.count()
-    total_guides = DispatchGuide.objects.count()
-    total_stages = GuideStage.objects.count()
+    total_guides = month_guides.count()
+    total_stages = month_stages.count()
     status_counts = {status: 0 for status, _ in DispatchGuide.STATUS_CHOICES}
-    for item in DispatchGuide.objects.values('estado').annotate(count=Count('id')):
+    for item in month_guides.values('estado').annotate(count=Count('id')):
         status_counts[item['estado']] = item['count']
 
     status_breakdown = []
@@ -208,17 +213,22 @@ def dashboard(request):
             'percent': round(percent, 1)
         })
 
-    open_guides = DispatchGuide.objects.filter(~Q(estado__in=['entregada', 'rechazada', 'cerrada'])).count()
-    closed_guides = DispatchGuide.objects.filter(estado__in=['entregada', 'rechazada', 'cerrada']).count()
-    recent_guides = DispatchGuide.objects.select_related('cliente', 'transportista').order_by('-fecha_creacion')[:8]
+    open_guides = month_guides.filter(~Q(estado__in=['entregada', 'rechazada', 'cerrada'])).count()
+    closed_guides = month_guides.filter(estado__in=['entregada', 'rechazada', 'cerrada']).count()
+    recent_guides = month_guides.select_related('cliente', 'transportista').order_by('-fecha_creacion')[:8]
     week_start = timezone.now() - timedelta(days=7)
     guides_last_7_days = DispatchGuide.objects.filter(fecha_creacion__gte=week_start).count()
-    top_clients = Client.objects.annotate(guides_count=Count('guias')).order_by('-guides_count')[:5]
-    top_carriers = User.objects.annotate(guides_count=Count('guias_asignadas')).filter(guides_count__gt=0).order_by('-guides_count')[:5]
-    latest_stages = GuideStage.objects.select_related('guia').order_by('-timestamp')[:8]
-    stage_photo_count = GuideStage.objects.filter(foto__isnull=False).count()
+    top_clients = Client.objects.annotate(
+        guides_count=Count('guias', filter=Q(guias__fecha_creacion__gte=month_start))
+    ).filter(guides_count__gt=0).order_by('-guides_count')[:5]
+    top_carriers = User.objects.annotate(
+        guides_count=Count('guias_asignadas', filter=Q(guias_asignadas__fecha_creacion__gte=month_start))
+    ).filter(guides_count__gt=0).order_by('-guides_count')[:5]
+    latest_stages = month_stages.select_related('guia').order_by('-timestamp')[:8]
+    stage_photo_count = month_stages.filter(foto__isnull=False).count()
 
     context = {
+        'current_month': today,
         'total_clients': total_clients,
         'total_guides': total_guides,
         'total_stages': total_stages,

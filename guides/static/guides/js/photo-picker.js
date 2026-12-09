@@ -314,11 +314,10 @@
             document.querySelectorAll('[data-photo-picker]').forEach(function (root) {
                 root.querySelectorAll('[data-photo-open]').forEach(function (button) {
                     button.addEventListener('click', function () {
-                        var source = root.querySelector(
-                            '[data-photo-source="' + button.dataset.photoOpen + '"]'
-                        );
-                        if (source) source.click();
-                        else root.querySelector('[data-photo-output]').click();
+                        // Sin DataTransfer no se puede acumular en el input
+                        // nombrado; se usa directamente para no perder los
+                        // archivos al enviar el formulario.
+                        root.querySelector('[data-photo-output]').click();
                     });
                 });
             });

@@ -277,22 +277,22 @@
 
         <div class="page-header">
             <div class="page-title">Dashboard Gerencial</div>
-            <div class="page-sub">Visibilidad general del estado de guías, transportistas y clientes</div>
+            <div class="page-sub">Guías de {{ current_month|date:"F Y" }} — estado, transportistas y clientes del mes</div>
         </div>
 
         <!-- KPIs -->
         <div class="stats-row">
             <div class="stat-card green">
                 <div class="stat-value">{{ total_guides }}</div>
-                <div class="stat-label">Total de guías</div>
+                <div class="stat-label">Guías del mes</div>
             </div>
             <div class="stat-card teal">
                 <div class="stat-value">{{ open_guides }}</div>
-                <div class="stat-label">Guías abiertas</div>
+                <div class="stat-label">Abiertas del mes</div>
             </div>
             <div class="stat-card gray">
                 <div class="stat-value">{{ closed_guides }}</div>
-                <div class="stat-label">Guías cerradas</div>
+                <div class="stat-label">Cerradas del mes</div>
             </div>
             <div class="stat-card yellow">
                 <div class="stat-value">{{ total_clients }}</div>
@@ -303,7 +303,7 @@
         <!-- Estado + Actividad -->
         <div class="two-col">
             <div class="section">
-                <div class="section-title">Distribución por estado</div>
+                <div class="section-title">Distribución por estado (mes)</div>
                 {% for item in status_breakdown %}
                 <div class="status-row">
                     <span class="status-name">{{ item.label }}</span>
@@ -333,14 +333,14 @@
                         <span class="activity-icon">📷</span>
                         <div>
                             <div class="activity-value">{{ stage_photo_count }}</div>
-                            <div class="activity-label">Etapas con evidencia fotográfica</div>
+                            <div class="activity-label">Etapas con evidencia fotográfica (mes)</div>
                         </div>
                     </div>
                     <div class="activity-item">
                         <span class="activity-icon">🔄</span>
                         <div>
                             <div class="activity-value">{{ total_stages }}</div>
-                            <div class="activity-label">Total de movimientos registrados</div>
+                            <div class="activity-label">Movimientos registrados en el mes</div>
                         </div>
                     </div>
                 </div>
@@ -350,7 +350,7 @@
         <!-- Top clientes + Top transportistas -->
         <div class="two-col">
             <div class="section">
-                <div class="section-title">Top clientes por guías</div>
+                <div class="section-title">Top clientes del mes</div>
                 <table class="data-table">
                     <thead>
                         <tr>
@@ -369,14 +369,14 @@
                             <td><strong>{{ client.guides_count }}</strong></td>
                         </tr>
                         {% empty %}
-                        <tr class="empty-row"><td colspan="4">Sin datos disponibles</td></tr>
+                        <tr class="empty-row"><td colspan="4">Sin guías este mes</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
 
             <div class="section">
-                <div class="section-title">Top transportistas</div>
+                <div class="section-title">Top transportistas del mes</div>
                 <table class="data-table">
                     <thead>
                         <tr>
@@ -393,7 +393,7 @@
                             <td><strong>{{ carrier.guides_count }}</strong></td>
                         </tr>
                         {% empty %}
-                        <tr class="empty-row"><td colspan="3">Sin transportistas asignados</td></tr>
+                        <tr class="empty-row"><td colspan="3">Sin guías asignadas este mes</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -402,7 +402,7 @@
 
         <!-- Últimos movimientos -->
         <div class="section section-full">
-            <div class="section-title">Últimos movimientos</div>
+            <div class="section-title">Últimos movimientos del mes</div>
             <table class="data-table">
                 <thead>
                     <tr>
@@ -429,7 +429,7 @@
                         <td style="color:var(--color-text-secondary);">{{ stage.observaciones|default:"—" }}</td>
                     </tr>
                     {% empty %}
-                    <tr class="empty-row"><td colspan="4">No hay movimientos registrados</td></tr>
+                    <tr class="empty-row"><td colspan="4">No hay movimientos este mes</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
