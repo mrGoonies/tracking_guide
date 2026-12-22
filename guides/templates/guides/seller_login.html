@@ -1,0 +1,227 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mis notas de venta — Irritec</title>
+    <link rel="stylesheet" href="{% static 'guides/css/design-system.css' %}">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--font-sans);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--color-bg);
+            padding: var(--space-5);
+            line-height: 1.6;
+        }
+
+        /* Card */
+        .card {
+            width: 100%;
+            max-width: 420px;
+            background: var(--color-surface);
+            border-radius: var(--radius-xl);
+            overflow: hidden;
+            box-shadow: var(--shadow-lg);
+            border: 1px solid var(--color-border);
+        }
+
+        /* Brand header */
+        .brand {
+            background: var(--color-primary-strong);
+            padding: var(--space-6) var(--space-6) var(--space-5);
+            text-align: center;
+        }
+
+        .brand-logo-img {
+            height: 76px;
+            width: auto;
+            background: #fff;
+            padding: 8px 16px;
+            border-radius: var(--radius-sm);
+        }
+
+        /* Form area */
+        .form-area {
+            padding: var(--space-6) var(--space-6) var(--space-5);
+        }
+
+        .form-title {
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--color-text);
+            margin-bottom: 4px;
+        }
+
+        .form-subtitle {
+            font-size: 13px;
+            color: var(--color-text-secondary);
+            margin-bottom: var(--space-6);
+        }
+
+        .alert-info {
+            background: var(--color-info-bg);
+            color: var(--color-info-text);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            font-size: 13px;
+            margin-bottom: var(--space-5);
+        }
+        .form-subtitle strong { color: var(--color-text); overflow-wrap: anywhere; }
+        #id_codigo { font-size: 24px; letter-spacing: 8px; text-align: center; }
+
+        /* Error global */
+        .alert-error {
+            background: var(--color-danger-bg);
+            border: 1px solid var(--color-danger-bg);
+            color: var(--color-danger-text);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            font-size: 13px;
+            margin-bottom: var(--space-5);
+            display: flex;
+            gap: 8px;
+            align-items: flex-start;
+        }
+
+        /* Field */
+        .field { margin-bottom: var(--space-5); }
+
+        .field label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--color-text-secondary);
+            margin-bottom: 6px;
+        }
+
+        .field input {
+            width: 100%;
+            padding: 12px 14px;
+            border: 1.5px solid var(--color-border-strong);
+            border-radius: var(--radius-md);
+            font-size: 15px;
+            color: var(--color-text);
+            background: var(--color-surface-muted);
+            transition: border-color var(--transition-base), box-shadow var(--transition-base), background var(--transition-base);
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        .field input:focus {
+            border-color: var(--color-primary);
+            background: var(--color-surface);
+            box-shadow: 0 0 0 3px var(--color-primary-surface-strong);
+        }
+        .field-error {
+            font-size: 13px;
+            color: var(--color-danger-text);
+            margin-top: 5px;
+        }
+        .access-help {
+            margin: var(--space-3) 0 0;
+            color: var(--color-text-secondary);
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        /* Submit button */
+        .btn-submit {
+            width: 100%;
+            padding: 14px;
+            background: var(--color-primary-strong);
+            color: var(--color-text-on-primary);
+            border: none;
+            border-radius: var(--radius-md);
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background var(--transition-base), transform 100ms ease;
+            letter-spacing: 0.2px;
+            margin-top: 4px;
+        }
+
+        .btn-submit:hover  { background: var(--color-primary-dark); }
+        .btn-submit:active { transform: scale(0.99); }
+        .btn-submit:focus-visible { outline: 3px solid var(--color-primary-light); outline-offset: 2px; }
+
+        .alt-access {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+            margin-top: var(--space-3);
+            color: var(--color-primary);
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        /* Copyright */
+        .copyright {
+            margin-top: var(--space-5);
+            text-align: center;
+            font-size: 12px;
+            color: var(--color-text-muted);
+        }
+    </style>
+</head>
+<body>
+
+    <main>
+        <div class="card">
+            <div class="brand">
+                <img src="{% static 'guides/images/logo.webp' %}" alt="Irritec" class="brand-logo-img">
+            </div>
+            <div class="form-area">
+                {% for message in messages %}
+                <div class="{% if message.tags == 'error' %}alert-error{% else %}alert-info{% endif %}" role="status">{{ message }}</div>
+                {% endfor %}
+
+                {% if email %}
+                <h1 class="form-title">Revisa tu correo</h1>
+                <p class="form-subtitle">
+                    Si <strong>{{ email }}</strong> está registrado, te enviamos un código. Vence en {{ minutos }} minutos.
+                </p>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="field">
+                        <label for="{{ form.codigo.id_for_label }}">{{ form.codigo.label }}</label>
+                        {{ form.codigo }}
+                        {% if form.codigo.errors %}
+                        <div class="field-error" role="alert">{{ form.codigo.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+                    <button type="submit" class="btn-submit">Ingresar</button>
+                </form>
+                <a class="alt-access" href="{% url 'seller_login' %}">Pedir otro código</a>
+                <p class="access-help">
+                    Si no te llega, revisa el correo no deseado o consulta al administrador. Hay un máximo de códigos por hora.
+                </p>
+                {% else %}
+                <h1 class="form-title">Estado de tus notas de venta</h1>
+                <p class="form-subtitle">Ingresa tu correo corporativo y te enviaremos un código. No necesitas contraseña.</p>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="field">
+                        <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+                        {{ form.email }}
+                        {% if form.email.errors %}
+                        <div class="field-error" role="alert">{{ form.email.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+                    <button type="submit" class="btn-submit">Enviar código</button>
+                </form>
+                <a class="alt-access" href="{% url 'login' %}">Ingresar con usuario y contraseña</a>
+                {% endif %}
+            </div>
+        </div>
+        <div class="copyright">Irritec Chile &copy; {% now "Y" %} — Sistema de Trazabilidad</div>
+    </main>
+
+</body>
+</html>

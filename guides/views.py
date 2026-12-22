@@ -25,8 +25,9 @@ from django.views.decorators.csrf import csrf_exempt
 import openpyxl
 from openpyxl import Workbook
 from .decorators import admin_or_coordinador_required, admin_required
+from .sellers import build_seller_index, match_seller
 from .forms import CreateDispatchGuideForm, UpdateGuideStateForm, ImportClientCSVForm, ImportDispatchExcelForm
-from .utils import get_home_url_for_user, is_transportista, is_coordinador
+from .utils import get_home_url_for_user, is_transportista, is_coordinador, is_vendedor
 from .models import Client, DeletedGuideNumber, DispatchGuide, GuideStage, GuideStagePhoto, Seller
 from .services import send_seller_notification, send_coordinator_notification, generate_guide_pdf_backup
 from .workflows import allowed_state_choices, validate_state_transition
@@ -57,9 +58,18 @@ def hub(request):
     return render(request, 'guides/hub.html', {'resumen': resumen})
 
 
+@login_required
+def no_access(request):
+    """Destino de cuentas sin rol: evita bucles de redirección entre vistas."""
+    home_url = get_home_url_for_user(request.user)
+    if home_url != 'no_access':
+        return redirect(home_url)
+    return render(request, 'guides/no_access.html', status=403)
+
+
 def user_login(request):
     if request.user.is_authenticated:
-        return redirect('guide_list')
+        return redirect(get_home_url_for_user(request.user))
 
     if request.method == 'POST':
         form = AuthenticationForm(request, data=request.POST)
@@ -75,9 +85,10 @@ def user_login(request):
 
 @login_required
 def user_logout(request):
+    destino = 'seller_login' if is_vendedor(request.user) else 'home'
     logout(request)
     messages.success(request, 'Sesión cerrada correctamente')
-    return redirect('home')
+    return redirect(destino)
 
 
 
@@ -245,7 +256,7 @@ def dashboard(request):
     return render(request, 'guides/dashboard.html', context)
 
 
-@login_required
+@admin_or_coordinador_required
 @require_POST
 def search_client_by_rut(request):
     """API endpoint para buscar cliente por RUT (AJAX)."""
@@ -347,7 +358,7 @@ def create_guide(request):
 def transportista_guides(request):
     """Vista mobile-first para que el transportista vea sus guías asignadas."""
     if not is_transportista(request.user) and not request.user.is_staff:
-        return redirect('guide_list')
+        return redirect(get_home_url_for_user(request.user))
 
     filtro = request.GET.get('filtro', 'activas')
     guides = DispatchGuide.objects.filter(
@@ -856,10 +867,7 @@ def _process_sheet(ws, omitir_cr, actualizar):
         c.rut: c
         for c in Client.objects.only('id', 'rut', 'direccion_facturacion', 'direccion_entrega_preferida')
     }
-    vendedores_map = {
-        v.nombre.lower(): v
-        for v in Seller.objects.filter(activo=True).only('id', 'nombre')
-    }
+    vendedores_index = build_seller_index()
     transportistas_list = list(
         User.objects.filter(groups__name='Transportista')
                     .only('id', 'first_name', 'last_name', 'username')
@@ -881,6 +889,7 @@ def _process_sheet(ws, omitir_cr, actualizar):
 
     creadas = actualizadas = omitidas_cr = 0
     errores = []
+    vendedores_sin_vincular = set()  # nombres del ERP que no calzan con ningún Seller
     clientes_pendientes = []  # numero_guia importadas con un RUT que no existía en el sistema
     sin_link = []   # numero_guia de guías importadas/actualizadas sin link de Maps
     guides_nuevas  = []   # objetos DispatchGuide para bulk_create
@@ -963,11 +972,7 @@ def _process_sheet(ws, omitir_cr, actualizar):
         creado_por_raw = str(get('creado_por') or '').strip()
         vendedor_obj = vendedor_nombre = None
         if creado_por_raw:
-            raw_lower = creado_por_raw.lower()
-            for nombre_lower, v in vendedores_map.items():
-                if raw_lower in nombre_lower or nombre_lower in raw_lower:
-                    vendedor_obj = v
-                    break
+            vendedor_obj = match_seller(creado_por_raw, vendedores_index)
             if not vendedor_obj:
                 vendedor_nombre = creado_por_raw
 
@@ -985,6 +990,9 @@ def _process_sheet(ws, omitir_cr, actualizar):
         if numero_guia in numeros_eliminados:
             omitidas_cr += 1
             continue
+
+        if vendedor_nombre and (actualizar or numero_guia not in guias_existentes):
+            vendedores_sin_vincular.add(vendedor_nombre)
 
         # ── Guía existente ───────────────────────────────────────────────
         if numero_guia in guias_existentes:
@@ -1061,10 +1069,16 @@ def _process_sheet(ws, omitir_cr, actualizar):
         for guide in guias_qs:
             data = updates_pendientes[guide.numero_guia]
             for field in ('nv', 'nv_fecha_creacion', 'fecha_envio', 'fecha_despacho',
-                          'notas', 'vendedor', 'vendedor_nombre'):
+                          'notas'):
                 if data.get(field):
                     setattr(guide, field, data[field])
                     changed_fields.add(field)
+            # Van siempre juntos: si solo cambiara uno, la guía seguiría
+            # visible en el portal para el vendedor anterior.
+            if data['vendedor'] or data['vendedor_nombre']:
+                guide.vendedor = data['vendedor']
+                guide.vendedor_nombre = data['vendedor_nombre']
+                changed_fields.update(('vendedor', 'vendedor_nombre'))
             if data.get('transportista'):
                 guide.transportista = data['transportista']
                 changed_fields.add('transportista')
@@ -1102,6 +1116,7 @@ def _process_sheet(ws, omitir_cr, actualizar):
         'errores': errores,
         'total': creadas + actualizadas + omitidas_cr + len(errores),
         'clientes_pendientes': clientes_pendientes,
+        'vendedores_sin_vincular': sorted(vendedores_sin_vincular),
         'sin_link': sin_link,
         'tipo_pedido_col_encontrada': tipo_pedido_col_encontrada,
         'reingresadas': reingresadas,

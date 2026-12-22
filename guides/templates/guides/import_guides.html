@@ -152,6 +152,15 @@
         </div>
         {% endif %}
 
+        {% if result.vendedores_sin_vincular %}
+        <div class="info-box" style="margin-top:16px;">
+            <strong>{{ result.vendedores_sin_vincular|length }} vendedor(es) del ERP no calzan con ningún Vendedor / Asistente activo</strong>: sus guías no aparecerán en el portal ni les llegarán notificaciones. El nombre debe ser igual al del ERP (sin importar tildes ni mayúsculas):
+            <div style="margin-top:6px;">
+                {% for nombre in result.vendedores_sin_vincular %}<code style="margin:2px;">{{ nombre }}</code>{% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
         {% if result.reingresadas %}
         <div class="info-box" style="margin-top:16px;">
             <strong>{{ result.reingresadas|length }} guía(s) rechazadas reingresaron al flujo activo</strong> (estaban en estado Rechazada y volvieron a aparecer en el ERP):

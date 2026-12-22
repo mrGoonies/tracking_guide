@@ -1,0 +1,321 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Guía {{ guide.numero_guia }} — Irritec</title>
+    <link rel="stylesheet" href="{% static 'guides/css/design-system.css' %}">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--font-sans);
+            background: var(--color-bg);
+            min-height: 100vh;
+            padding-bottom: env(safe-area-inset-bottom, 16px);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        .wrap { width: 100%; max-width: 760px; margin: 0 auto; }
+
+        /* Header */
+        .header {
+            background: var(--color-primary-strong);
+            padding: 16px 20px 14px;
+            padding-top: calc(16px + env(safe-area-inset-top, 0px));
+            box-shadow: var(--shadow-md);
+        }
+
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+            gap: 8px;
+        }
+
+        .brand { height: 34px; width: auto; background: #fff; padding: 3px 8px; border-radius: 5px; }
+
+        .user-info { text-align: right; }
+        .header-top > div { min-width: 0; }
+
+        .user-name {
+            font-size: 13px;
+            font-weight: 700;
+            color: #fff;
+            display: block;
+            overflow-wrap: anywhere;
+        }
+
+        .user-role {
+            font-size: 11px;
+            color: rgba(255,255,255,0.7);
+        }
+
+        .btn-logout {
+            background: rgba(255,255,255,0.18);
+            color: #fff;
+            border: 1px solid rgba(255,255,255,0.3);
+            min-height: 44px;
+            padding: 10px 12px;
+            border-radius: var(--radius-sm);
+            font-size: 12px;
+            font-weight: 700;
+            text-decoration: none;
+            margin-left: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Tab bar */
+        .tabs {
+            display: flex;
+            gap: 6px;
+        }
+
+        .tab {
+            flex: 1;
+            text-align: center;
+            min-height: 44px;
+            padding: 11px 8px;
+            font-size: 13px;
+            font-weight: 700;
+            color: rgba(255,255,255,0.65);
+            text-decoration: none;
+            border-radius: var(--radius-md);
+            transition: background var(--transition-base), color var(--transition-base);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .tab.active {
+            background: rgba(255,255,255,0.2);
+            color: #fff;
+        }
+
+        /* Messages */
+        .messages { padding: 12px 16px 0; }
+
+        .alert {
+            padding: 12px 16px;
+            border-radius: var(--radius-md);
+            margin-bottom: 8px;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .alert-success { background: var(--color-success-bg); color: var(--color-success-text); }
+        .alert-error   { background: var(--color-danger-bg);  color: var(--color-danger-text); }
+        .alert-info    { background: var(--color-info-bg);    color: var(--color-info-text); }
+
+        /* Content */
+        .content { padding: 14px 14px 24px; }
+
+        /* Empty state */
+        .empty {
+            text-align: center;
+            padding: 64px 24px;
+        }
+
+        .empty-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 64px;
+            height: 64px;
+            margin-bottom: 16px;
+            border-radius: 50%;
+            background: var(--color-surface-muted);
+            color: var(--color-text-secondary);
+        }
+        .empty-icon svg { width: 32px; height: 32px; }
+
+        .empty-title {
+            font-size: 17px;
+            font-weight: 700;
+            color: var(--color-text-secondary);
+            margin-bottom: 8px;
+        }
+
+        .empty-text {
+            font-size: 14px;
+            color: var(--color-text-muted);
+            line-height: 1.5;
+        }
+
+        /* Guide card */
+        .guide-card {
+            background: var(--color-surface);
+            border-radius: var(--radius-xl);
+            margin-bottom: 12px;
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+            border-left: 5px solid var(--color-border-strong);
+            min-width: 0;
+        }
+
+        .guide-card.estado-emitida  { border-left-color: var(--color-neutral-text); }
+        .guide-card.estado-asignada { border-left-color: var(--color-warning-text); }
+        .guide-card.estado-en_ruta  { border-left-color: var(--color-info-text); }
+        .guide-card.estado-entregada { border-left-color: var(--color-primary); }
+        .guide-card.estado-rechazada { border-left-color: var(--color-danger); }
+        .guide-card.estado-cerrada   { border-left-color: var(--color-text-secondary); }
+
+        .card-body { padding: 14px 16px 12px; }
+
+        .card-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 10px;
+        }
+
+        .guide-number {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--color-text);
+        }
+
+        .guide-nv {
+            font-size: 13px;
+            color: var(--color-text-muted);
+            margin-top: 2px;
+        }
+
+        .status-badge {
+            padding: 4px 10px;
+            border-radius: var(--radius-pill);
+            font-size: 11px;
+            font-weight: 800;
+            white-space: nowrap;
+            margin-top: 2px;
+        }
+
+        .badge-emitida   { background: var(--color-neutral-bg); color: var(--color-neutral-text); }
+        .badge-asignada  { background: var(--color-warning-bg); color: var(--color-warning-text); }
+        .badge-en_ruta   { background: var(--color-info-bg);    color: var(--color-info-text); }
+        .badge-entregada { background: var(--color-success-bg); color: var(--color-success-text); }
+        .badge-rechazada { background: var(--color-danger-bg);  color: var(--color-danger-text); }
+        .badge-cerrada   { background: var(--color-neutral-bg); color: var(--color-neutral-text); }
+
+        /* Info rows */
+        .info-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+
+        .info-row {
+            display: flex;
+            gap: 10px;
+            align-items: baseline;
+        }
+
+        .info-icon {
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+            color: var(--color-text-secondary);
+        }
+
+        .info-text {
+            font-size: 13px;
+            color: var(--color-text-secondary);
+            line-height: 1.4;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        .info-text strong { color: var(--color-text); font-weight: 600; }
+
+
+        .back { display: inline-flex; align-items: center; min-height: 44px; color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
+        .section { background: var(--color-surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm); padding: 16px; margin-bottom: 12px; }
+        .section h2 { font-size: 15px; color: var(--color-text); margin-bottom: 12px; }
+        .title { font-size: 20px; color: var(--color-text); line-height: 1.3; }
+        .card-top { gap: 10px; }
+        .card-top > div { min-width: 0; overflow-wrap: anywhere; }
+        dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px; }
+        dt { font-size: 12px; color: var(--color-text-muted); }
+        dd { font-size: 14px; color: var(--color-text); overflow-wrap: anywhere; }
+        .stages { list-style: none; }
+        .stages > li { padding: 12px 0; border-top: 1px solid var(--color-border); }
+        .stages > li:first-child { border-top: 0; padding-top: 0; }
+        .stage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); }
+        .stage-obs { margin-top: 6px; font-size: 14px; color: var(--color-text); overflow-wrap: anywhere; }
+        .photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        .photos img { display: block; width: 88px; height: 88px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--color-border); }
+        .pdf { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-primary); font-size: 14px; font-weight: 700; }
+    </style>
+</head>
+<body>
+
+    <header class="header">
+        <div class="wrap">
+        <div class="header-top">
+            <img src="{% static 'guides/images/logo.webp' %}" alt="Irritec" class="brand">
+            <div style="display:flex; align-items:center;">
+                <div class="user-info">
+                    <span class="user-name">{{ request.seller.nombre }}</span>
+                    <span class="user-role">{{ request.seller.get_tipo_display }}</span>
+                </div>
+                <a href="{% url 'logout' %}" class="btn-logout">Salir</a>
+            </div>
+        </div>
+
+        <a class="back" href="{% url 'seller_guides' %}">← Mis notas de venta</a>
+        </div>
+    </header>
+
+    <main class="wrap content">
+        <section class="section">
+            <div class="card-top">
+                <div>
+                    <h1 class="title">{% if guide.nv %}NV {{ guide.nv }}{% else %}Sin nota de venta{% endif %}</h1>
+                    <div class="guide-nv">Guía {{ guide.numero_guia }}</div>
+                </div>
+                <span class="status-badge badge-{{ guide.estado_visible }}">{{ guide.estado_visible_label }}</span>
+            </div>
+            <dl>
+                <div><dt>Cliente</dt><dd>{{ guide.cliente.nombre }}</dd></div>
+                <div><dt>Emitida por</dt><dd>{{ guide.vendedor.nombre }}</dd></div>
+                <div><dt>Transportista</dt><dd>{% if guide.transportista %}{{ guide.transportista.get_full_name|default:guide.transportista.username }}{% else %}Sin asignar{% endif %}</dd></div>
+                <div><dt>Fecha de despacho</dt><dd>{{ guide.fecha_despacho|date:"d/m/Y"|default:"—" }}</dd></div>
+                {% if guide.resultado_fecha %}<div><dt>{{ guide.estado_visible_label }}</dt><dd>{{ guide.resultado_fecha|date:"d/m/Y H:i" }}</dd></div>{% endif %}
+                <div><dt>Dirección de entrega</dt><dd>{{ guide.direccion_entrega|default:"—" }}</dd></div>
+            </dl>
+        </section>
+
+        <section class="section">
+            <h2>Historial</h2>
+            <ol class="stages">
+                {% for stage in stages %}
+                <li>
+                    <div class="stage-head">
+                        <span class="status-badge badge-{{ stage.estado }}">{{ stage.get_estado_display }}</span>
+                        <time datetime="{{ stage.timestamp|date:'c' }}">{{ stage.timestamp|date:"d/m/Y H:i" }}</time>
+                    </div>
+                    {% if stage.observaciones %}<p class="stage-obs">{{ stage.observaciones }}</p>{% endif %}
+                    {% if stage.fotos.all or stage.foto %}
+                    <div class="photos">
+                        {% for p in stage.fotos.all %}
+                        <a href="{{ p.foto.url }}" target="_blank" rel="noopener noreferrer"><img src="{{ p.foto.url }}" loading="lazy" alt="{{ p.get_categoria_display }}, foto {{ forloop.counter }}"></a>
+                        {% endfor %}
+                        {% if stage.foto %}
+                        <a href="{{ stage.foto.url }}" target="_blank" rel="noopener noreferrer"><img src="{{ stage.foto.url }}" loading="lazy" alt="Foto de la guía"></a>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                    {% for p in stage.fotos.all %}{% if p.pdf_backup %}
+                    <a class="pdf" href="{{ p.pdf_backup }}" target="_blank" rel="noopener noreferrer">Ver guía firmada (PDF)</a>
+                    {% endif %}{% endfor %}
+                </li>
+                {% empty %}
+                <li class="stage-head">Sin movimientos registrados.</li>
+                {% endfor %}
+            </ol>
+        </section>
+    </main>
+
+</body>
+</html>

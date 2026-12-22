@@ -165,6 +165,17 @@
         .btn-submit:active { transform: scale(0.99); }
         .btn-submit:focus-visible { outline: 3px solid var(--color-primary-light); outline-offset: 2px; }
 
+        .alt-access {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+            margin-top: var(--space-3);
+            color: var(--color-primary);
+            font-size: 14px;
+            font-weight: 600;
+        }
+
         /* Copyright */
         .copyright {
             margin-top: var(--space-5);
@@ -230,6 +241,8 @@
 
                     <button type="submit" class="btn-submit">Ingresar</button>
                 </form>
+
+                <a class="alt-access" href="{% url 'seller_login' %}">Soy vendedor o asistente comercial</a>
             </div>
 
         </div>

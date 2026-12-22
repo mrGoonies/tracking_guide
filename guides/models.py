@@ -3,6 +3,7 @@ import uuid
 
 from django.db import models
 from django.contrib.auth.models import User
+from django.db.models.functions import Lower
 
 
 def _guide_photo_path(instance, filename):
@@ -56,8 +57,32 @@ class Client(models.Model):
 
 class Seller(models.Model):
     """Modelo para vendedores y asistentes comerciales."""
+    TIPO_VENDEDOR = 'vendedor'
+    TIPO_ASISTENTE = 'asistente'
+    TIPO_CHOICES = [
+        (TIPO_VENDEDOR, 'Vendedor'),
+        (TIPO_ASISTENTE, 'Asistente comercial'),
+    ]
+
     nombre = models.CharField(max_length=255, unique=True)
-    email = models.EmailField(max_length=254, blank=True, null=True)
+    email = models.EmailField(
+        max_length=254, blank=True, null=True,
+        help_text='Recibe las notificaciones. Para entrar al portal debe ser @irritec.com.',
+    )
+    tipo = models.CharField(max_length=20, choices=TIPO_CHOICES, default=TIPO_VENDEDOR)
+    vendedores_asociados = models.ManyToManyField(
+        'self',
+        symmetrical=False,
+        blank=True,
+        related_name='asistentes',
+        limit_choices_to={'tipo': TIPO_VENDEDOR},
+        help_text='Solo para asistentes: vendedores a los que apoya.',
+    )
+    user = models.OneToOneField(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='seller', verbose_name='Usuario del portal',
+        help_text='Se crea automáticamente en el primer ingreso al portal.',
+    )
     activo = models.BooleanField(default=True)
     fecha_creacion = models.DateTimeField(auto_now_add=True)
 
@@ -65,9 +90,43 @@ class Seller(models.Model):
         verbose_name = "Vendedor / Asistente"
         verbose_name_plural = "Vendedores / Asistentes"
         ordering = ['nombre']
+        constraints = [
+            models.UniqueConstraint(
+                Lower('email'),
+                name='seller_email_unico',
+                violation_error_message='Ya existe un vendedor o asistente con ese correo.',
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        # El correo identifica a la persona en el portal: sin mayúsculas, y
+        # NULL (no '') cuando falta, para no chocar con la restricción única.
+        self.email = (self.email or '').strip().lower() or None
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.nombre
+
+
+class SellerLoginCode(models.Model):
+    """Código de un solo uso para entrar al portal de vendedores."""
+    # Identifica el intento en la sesión del navegador que pidió el código.
+    token = models.UUIDField(unique=True, default=uuid.uuid4, editable=False)
+    seller = models.ForeignKey(Seller, on_delete=models.CASCADE, related_name='codigos_ingreso')
+    email = models.EmailField(max_length=254)
+    codigo_hash = models.CharField(max_length=64)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    intentos = models.PositiveSmallIntegerField(default=0)
+    creado = models.DateTimeField(auto_now_add=True, db_index=True)
+    vence = models.DateTimeField()
+    usado = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Código de ingreso"
+        verbose_name_plural = "Códigos de ingreso"
+
+    def __str__(self):
+        return f"Código de {self.seller} ({self.creado:%d/%m/%Y %H:%M})"
 
 
 class DispatchGuide(models.Model):

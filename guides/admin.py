@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.models import User
@@ -12,15 +13,39 @@ class GuideStageInline(admin.TabularInline):
     fields = ('estado', 'timestamp', 'foto', 'observaciones')
 
 
+class SellerAdminForm(forms.ModelForm):
+    class Meta:
+        model = Seller
+        fields = '__all__'
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            cleaned.get('tipo') != Seller.TIPO_ASISTENTE
+            and cleaned.get('vendedores_asociados')
+        ):
+            self.add_error(
+                'vendedores_asociados',
+                'Solo un asistente comercial puede tener vendedores asociados.',
+            )
+        return cleaned
+
+
 @admin.register(Seller)
 class SellerAdmin(admin.ModelAdmin):
-    list_display = ('nombre', 'email', 'activo', 'fecha_creacion')
-    list_filter = ('activo', 'fecha_creacion')
+    form = SellerAdminForm
+    list_display = ('nombre', 'tipo', 'email', 'activo', 'fecha_creacion')
+    list_filter = ('tipo', 'activo', 'fecha_creacion')
+    filter_horizontal = ('vendedores_asociados',)
+    raw_id_fields = ('user',)
     search_fields = ('nombre', 'email')
     readonly_fields = ('fecha_creacion',)
     fieldsets = (
         ('Información', {
-            'fields': ('nombre', 'email', 'activo')
+            'fields': ('nombre', 'email', 'tipo', 'activo')
+        }),
+        ('Portal de vendedores', {
+            'fields': ('vendedores_asociados', 'user')
         }),
         ('Auditoría', {
             'fields': ('fecha_creacion',),

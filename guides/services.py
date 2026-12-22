@@ -5,6 +5,7 @@ import logging
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.utils import timezone
+from django.utils.html import escape
 
 logger = logging.getLogger(__name__)
 
@@ -258,6 +259,34 @@ def send_seller_notification(guide, pdf_bytes=None):
             '[Notificación Vendedor] Enviado a %s. guia=%s',
             guide.vendedor.email, guide.numero_guia,
         )
+
+
+def send_seller_login_code(email, nombre, codigo, minutos):
+    """Envía el código de ingreso al portal de vendedores. No lanza excepciones."""
+    client = _get_mandrill_client()
+    if not client:
+        if settings.DEBUG:
+            logger.warning('[Portal Vendedores] Código para %s: %s', email, codigo)
+            return True
+        logger.error('[Portal Vendedores] Mandrill no disponible: nadie puede ingresar.')
+        return False
+
+    html_body = f"""
+    <div style="font-family:sans-serif;max-width:480px;margin:0 auto;">
+      <p>Hola {escape(nombre)}:</p>
+      <p>Tu código para ver el estado de tus notas de venta es:</p>
+      <p style="font-size:32px;font-weight:700;letter-spacing:6px;color:#006547;">{codigo}</p>
+      <p>Vence en {minutos} minutos y sirve una sola vez.</p>
+      <p style="color:#555;font-size:13px;">Si no lo pediste, ignora este correo y no compartas el código.</p>
+    </div>
+    """
+    return _send_message(
+        client,
+        to=[{'email': email, 'type': 'to'}],
+        subject='Tu código de ingreso — Irritec Logística',
+        html_body=html_body,
+        guide_numero='ingreso-vendedor',
+    )
 
 
 def send_weekly_transportista_summary(zip_bytes, *, week_start, week_end, resumen):
