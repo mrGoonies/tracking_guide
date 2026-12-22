@@ -2,17 +2,19 @@
 
 import secrets
 import threading
-import unicodedata
 import uuid
+from collections import defaultdict
 from datetime import timedelta
 
 from django.contrib.auth.models import Group, User
 from django.db import transaction
+from django.db.models import Count
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from .models import DispatchGuide, Seller, SellerLoginCode
+from .models import DispatchGuide, Seller, SellerAlias, SellerLoginCode
 from .services import send_seller_login_code
+from .utils import normalize_name
 
 DOMINIO_CORPORATIVO = 'irritec.com'
 DURACION_SESION = timedelta(days=30)
@@ -47,28 +49,88 @@ def visible_guides(seller):
 
 # ── Cruce de nombres con el ERP ──────────────────────────────────────────────
 
-def normalize_name(value):
-    """Sin tildes, mayúsculas ni espacios repetidos."""
-    nfkd = unicodedata.normalize('NFKD', str(value or ''))
-    sin_tildes = ''.join(c for c in nfkd if not unicodedata.combining(c))
-    return ' '.join(sin_tildes.casefold().split())
-
-
-def build_seller_index():
-    """Sellers activos por nombre normalizado; None si el nombre es ambiguo."""
-    index = {}
-    for seller in Seller.objects.filter(activo=True).only('id', 'nombre'):
-        key = normalize_name(seller.nombre)
-        index[key] = None if key in index else seller
-    return index
-
-
-def match_seller(name, index):
+class SellerIndex:
     """
-    Solo coincidencia exacta normalizada: una parcial ("Ana" con "Mariana")
-    mostraría las guías a otra persona en el portal.
+    Cruza el "Creado por" del ERP con un Seller activo. En orden: alias, nombre
+    completo y, por último, usuario del correo (ventas4@ → "ventas4.") o nombre
+    parcial por palabras completas ("Benjamin" → "Benjamín Rojas").
+
+    Si calza con más de una persona no se elige ninguna: en el portal, una
+    asociación equivocada muestra las guías a otro. Por eso también se
+    consideran los inactivos, que pueden generar ambigüedad.
     """
-    return index.get(normalize_name(name))
+
+    def __init__(self):
+        self.sellers = list(Seller.objects.only('id', 'nombre', 'email', 'activo'))
+        por_id = {s.pk: s for s in self.sellers}
+        self.alias = {
+            clave: por_id[seller_id]
+            for clave, seller_id in SellerAlias.objects.values_list('clave', 'seller_id')
+            if seller_id in por_id
+        }
+        self.por_nombre = defaultdict(list)
+        self.por_usuario = defaultdict(list)
+        for seller in self.sellers:
+            self.por_nombre[normalize_name(seller.nombre)].append(seller)
+            if seller.email:
+                usuario = normalize_name(seller.email.partition('@')[0])
+                self.por_usuario[usuario].append(seller)
+
+    def _por_palabras(self, clave):
+        buscadas = set(clave.split())
+        encontrados = []
+        for seller in self.sellers:
+            palabras = set(normalize_name(seller.nombre).split())
+            # Al revés (el ERP trae más palabras) se piden al menos dos en
+            # común: "Ana Soto" no es necesariamente la persona "Ana".
+            if buscadas <= palabras or (len(palabras) > 1 and palabras <= buscadas):
+                encontrados.append(seller)
+        return encontrados
+
+    def match(self, name):
+        clave = normalize_name(name)
+        if not clave:
+            return None
+        if clave in self.alias:
+            candidatos = [self.alias[clave]]
+        else:
+            # Usuario y nombre parcial pesan igual: "ana" puede ser ana@ o
+            # el nombre de otra Ana.
+            candidatos = self.por_nombre.get(clave) or list(
+                {*self.por_usuario.get(clave, ()), *self._por_palabras(clave)}
+            )
+        if len(candidatos) == 1 and candidatos[0].activo:
+            return candidatos[0]
+        return None
+
+
+def unlinked_names():
+    """Nombres del ERP en guías sin vendedor asociado: [(nombre, total)]."""
+    return list(
+        DispatchGuide.objects.filter(vendedor__isnull=True, vendedor_nombre__gt='')
+        .order_by()
+        .values_list('vendedor_nombre')
+        .annotate(total=Count('id'))
+        .order_by('-total', 'vendedor_nombre')
+    )
+
+
+def link_guides(nombre, seller):
+    """Asocia a ``seller`` las guías sin vendedor importadas con ese nombre."""
+    return DispatchGuide.objects.filter(
+        vendedor__isnull=True, vendedor_nombre=nombre
+    ).update(vendedor=seller, vendedor_nombre=None)
+
+
+@transaction.atomic
+def assign_erp_name(nombre, seller):
+    """Recuerda el nombre como alias y corrige las guías ya importadas."""
+    clave = normalize_name(nombre)
+    if clave:
+        SellerAlias.objects.update_or_create(
+            clave=clave, defaults={'nombre': nombre, 'seller': seller}
+        )
+    return link_guides(nombre, seller)
 
 
 # ── Ingreso con código ───────────────────────────────────────────────────────

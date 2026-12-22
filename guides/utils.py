@@ -1,3 +1,14 @@
+import unicodedata
+
+
+def normalize_name(value):
+    """Sin tildes, mayúsculas, puntuación ni espacios repetidos: 'Ventas4.' → 'ventas4'."""
+    nfkd = unicodedata.normalize('NFKD', str(value or ''))
+    sin_tildes = ''.join(c for c in nfkd if not unicodedata.combining(c))
+    limpio = ''.join(c if c.isalnum() else ' ' for c in sin_tildes.casefold())
+    return ' '.join(limpio.split())
+
+
 def is_admin(user):
     return user.is_staff
 

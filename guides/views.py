@@ -25,7 +25,7 @@ from django.views.decorators.csrf import csrf_exempt
 import openpyxl
 from openpyxl import Workbook
 from .decorators import admin_or_coordinador_required, admin_required
-from .sellers import build_seller_index, match_seller
+from .sellers import SellerIndex, assign_erp_name, unlinked_names
 from .forms import CreateDispatchGuideForm, UpdateGuideStateForm, ImportClientCSVForm, ImportDispatchExcelForm
 from .utils import get_home_url_for_user, is_transportista, is_coordinador, is_vendedor
 from .models import Client, DeletedGuideNumber, DispatchGuide, GuideStage, GuideStagePhoto, Seller
@@ -867,7 +867,7 @@ def _process_sheet(ws, omitir_cr, actualizar):
         c.rut: c
         for c in Client.objects.only('id', 'rut', 'direccion_facturacion', 'direccion_entrega_preferida')
     }
-    vendedores_index = build_seller_index()
+    vendedores_index = SellerIndex()
     transportistas_list = list(
         User.objects.filter(groups__name='Transportista')
                     .only('id', 'first_name', 'last_name', 'username')
@@ -972,7 +972,7 @@ def _process_sheet(ws, omitir_cr, actualizar):
         creado_por_raw = str(get('creado_por') or '').strip()
         vendedor_obj = vendedor_nombre = None
         if creado_por_raw:
-            vendedor_obj = match_seller(creado_por_raw, vendedores_index)
+            vendedor_obj = vendedores_index.match(creado_por_raw)
             if not vendedor_obj:
                 vendedor_nombre = creado_por_raw
 
@@ -1197,6 +1197,38 @@ def import_guides_excel(request):
                     os.unlink(tmp_path)
 
     return render(request, 'guides/import_guides.html', {'form': form, 'result': result})
+
+
+@admin_or_coordinador_required
+def link_sellers(request):
+    """Asigna los nombres del ERP que no calzaron con ningún vendedor o asistente."""
+    sellers = Seller.objects.filter(activo=True)
+    if request.method == 'POST':
+        por_id = {str(s.pk): s for s in sellers}
+        pendientes = {nombre for nombre, _ in unlinked_names()}
+        nombres = guias = 0
+        for nombre, seller_id in zip(
+            request.POST.getlist('nombre'), request.POST.getlist('seller')
+        ):
+            if nombre in pendientes and seller_id in por_id:
+                guias += assign_erp_name(nombre, por_id[seller_id])
+                nombres += 1
+        if nombres:
+            messages.success(
+                request,
+                f'✓ {nombres} nombre(s) asignado(s) y {guias} guía(s) vinculada(s). '
+                'Se reconocerán en las próximas importaciones.',
+            )
+        else:
+            messages.error(request, 'No elegiste a ninguna persona.')
+        return redirect('link_sellers')
+
+    index = SellerIndex()
+    filas = [
+        {'nombre': nombre, 'total': total, 'sugerido': index.match(nombre)}
+        for nombre, total in unlinked_names()
+    ]
+    return render(request, 'guides/link_sellers.html', {'filas': filas, 'sellers': sellers})
 
 
 @admin_or_coordinador_required

@@ -3,7 +3,10 @@ import uuid
 
 from django.db import models
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
+
+from .utils import normalize_name
 
 
 def _guide_photo_path(instance, filename):
@@ -106,6 +109,35 @@ class Seller(models.Model):
 
     def __str__(self):
         return self.nombre
+
+
+class SellerAlias(models.Model):
+    """Nombre o usuario con que el ERP identifica a un vendedor o asistente."""
+    seller = models.ForeignKey(Seller, on_delete=models.CASCADE, related_name='alias_erp')
+    nombre = models.CharField(
+        max_length=255, help_text='Tal como aparece en "Creado por". Ej: ventas4.',
+    )
+    clave = models.CharField(max_length=255, unique=True, editable=False)
+
+    class Meta:
+        verbose_name = "Alias del ERP"
+        verbose_name_plural = "Alias del ERP"
+        ordering = ['nombre']
+
+    def __str__(self):
+        return self.nombre
+
+    def clean(self):
+        clave = normalize_name(self.nombre)
+        if not clave:
+            raise ValidationError({'nombre': 'Ingresa letras o números.'})
+        otro = SellerAlias.objects.filter(clave=clave).exclude(pk=self.pk).first()
+        if otro:
+            raise ValidationError({'nombre': f'Ese alias ya pertenece a {otro.seller}.'})
+
+    def save(self, *args, **kwargs):
+        self.clave = normalize_name(self.nombre)
+        super().save(*args, **kwargs)
 
 
 class SellerLoginCode(models.Model):

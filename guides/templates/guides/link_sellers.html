@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vincular vendedores — Irritec</title>
+    <link rel="stylesheet" href="{% static 'guides/css/design-system.css' %}">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: var(--font-sans); background: var(--color-bg); color: var(--color-text); min-height: 100vh; line-height: 1.6; }
+
+        .topbar { background: var(--color-primary-strong); color: #fff; display: flex; align-items: center; gap: 12px; padding: 0 var(--space-6); height: 56px; position: sticky; top: 0; z-index: 100; box-shadow: var(--shadow-sm); }
+        .topbar-back { color: rgba(255,255,255,.85); text-decoration: none; font-size: 20px; }
+        .topbar-back:hover { color: #fff; }
+        .topbar-title { font-size: 17px; font-weight: 700; }
+
+        .container { max-width: 820px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8); }
+        .card { background: var(--color-surface); border-radius: var(--radius-lg); padding: 24px; box-shadow: var(--shadow-sm); margin-bottom: 20px; }
+        .card-title { font-size: 16px; font-weight: 700; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--color-border); }
+
+        .btn-submit { width: 100%; padding: 14px; background: var(--color-primary-strong); color: var(--color-text-on-primary); border: none; border-radius: var(--radius-md); font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 8px; transition: background var(--transition-base); }
+        .btn-submit:hover { background: var(--color-primary-dark); }
+        .alert { padding: 12px 16px; border-radius: var(--radius-sm); margin-bottom: 16px; font-size: 14px; }
+        .alert-error   { background: var(--color-danger-bg);  color: var(--color-danger-text); }
+        .alert-success { background: var(--color-success-bg); color: var(--color-success-text); }
+
+        .intro { font-size: 14px; color: var(--color-text-secondary); margin-bottom: 8px; }
+        .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 0; border-bottom: 1px solid var(--color-border); }
+        .row label { flex: 1 1 200px; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+        .row small { display: block; font-weight: 400; color: var(--color-text-secondary); }
+        .row select { flex: 1 1 240px; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1.5px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font-size: 16px; }
+        .btn-submit { margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+<div class="topbar">
+    <a href="{% url 'hub' %}" class="topbar-back" aria-label="Volver al inicio">←</a>
+    <h1 class="topbar-title">Vincular vendedores</h1>
+</div>
+
+<main class="container">
+    {% for message in messages %}
+    <div class="alert {% if 'error' in message.tags %}alert-error{% else %}alert-success{% endif %}">{{ message }}</div>
+    {% endfor %}
+
+    <div class="card">
+        {% if filas %}
+        <p class="intro">Estos nombres del ERP no están asociados a nadie. Elige a quién corresponde cada uno y se reconocerá en las próximas importaciones. Esa persona verá las guías en su portal.</p>
+        <form method="post">
+            {% csrf_token %}
+            {% for fila in filas %}
+            <div class="row">
+                <label for="seller_{{ forloop.counter }}">{{ fila.nombre }}
+                    <small>{{ fila.total }} guía{{ fila.total|pluralize }}{% if fila.sugerido %} · sugerencia preseleccionada{% endif %}</small>
+                </label>
+                <input type="hidden" name="nombre" value="{{ fila.nombre }}">
+                <select name="seller" id="seller_{{ forloop.counter }}">
+                    <option value="">Sin asignar</option>
+                    {% for s in sellers %}
+                    <option value="{{ s.pk|stringformat:'d' }}" {% if s == fila.sugerido %}selected{% endif %}>{{ s.nombre }} ({{ s.get_tipo_display }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endfor %}
+            <button type="submit" class="btn-submit">Guardar</button>
+        </form>
+        {% else %}
+        <p class="intro">Todos los nombres del ERP están asociados. No hay nada pendiente.</p>
+        {% endif %}
+        {% if user.is_staff %}
+        <p class="intro" style="margin-top:16px;">¿Falta alguien? <a href="{% url 'admin:guides_seller_add' %}" style="color:var(--color-primary);">Crear vendedor o asistente</a></p>
+        {% endif %}
+    </div>
+</main>
+
+</body>
+</html>

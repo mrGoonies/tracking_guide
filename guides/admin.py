@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.models import User
-from .models import Client, DeletedGuideNumber, DispatchGuide, GuideStage, Seller
+from .models import Client, DeletedGuideNumber, DispatchGuide, GuideStage, Seller, SellerAlias
 
 
 class GuideStageInline(admin.TabularInline):
@@ -31,6 +31,11 @@ class SellerAdminForm(forms.ModelForm):
         return cleaned
 
 
+class SellerAliasInline(admin.TabularInline):
+    model = SellerAlias
+    extra = 1
+
+
 @admin.register(Seller)
 class SellerAdmin(admin.ModelAdmin):
     form = SellerAdminForm
@@ -38,6 +43,7 @@ class SellerAdmin(admin.ModelAdmin):
     list_filter = ('tipo', 'activo', 'fecha_creacion')
     filter_horizontal = ('vendedores_asociados',)
     raw_id_fields = ('user',)
+    inlines = [SellerAliasInline]
     search_fields = ('nombre', 'email')
     readonly_fields = ('fecha_creacion',)
     fieldsets = (

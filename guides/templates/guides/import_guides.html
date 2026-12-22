@@ -154,10 +154,11 @@
 
         {% if result.vendedores_sin_vincular %}
         <div class="info-box" style="margin-top:16px;">
-            <strong>{{ result.vendedores_sin_vincular|length }} vendedor(es) del ERP no calzan con ningún Vendedor / Asistente activo</strong>: sus guías no aparecerán en el portal ni les llegarán notificaciones. El nombre debe ser igual al del ERP (sin importar tildes ni mayúsculas):
+            <strong>{{ result.vendedores_sin_vincular|length }} nombre(s) del ERP no se reconocieron</strong>. Las guías se importaron, pero no aparecerán en el portal de vendedores hasta que indiques de quién son. Solo hay que hacerlo una vez:
             <div style="margin-top:6px;">
                 {% for nombre in result.vendedores_sin_vincular %}<code style="margin:2px;">{{ nombre }}</code>{% endfor %}
             </div>
+            <a href="{% url 'link_sellers' %}" style="display:inline-block; margin-top:10px; padding:10px 16px; background:var(--color-primary-strong); color:var(--color-text-on-primary); border-radius:var(--radius-sm); font-weight:700; text-decoration:none;">Asignar vendedores</a>
         </div>
         {% endif %}
 

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from django.apps import apps
 from django.contrib.auth.models import Group, User
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
@@ -16,7 +17,7 @@ from openpyxl import Workbook
 
 from . import sellers
 from .admin import SellerAdminForm
-from .models import Client, DispatchGuide, GuideStage, GuideStagePhoto, Seller, SellerLoginCode
+from .models import Client, DispatchGuide, GuideStage, GuideStagePhoto, Seller, SellerAlias, SellerLoginCode
 from .views import _process_sheet
 
 
@@ -276,7 +277,7 @@ class SellerAccessTests(SellerBase):
             ('hub', []), ('dashboard', []), ('guide_list', []), ('closed_guides', []),
             ('create_guide', []), ('export_route_planning', []), ('transportista_guides', []),
             ('transportista_report', []), ('import_clients', []), ('import_guides_excel', []),
-            ('bulk_assign_guides', []), ('search_client', []), ('guide_detail', [pk]),
+            ('bulk_assign_guides', []), ('link_sellers', []), ('search_client', []), ('guide_detail', [pk]),
             ('update_guide_address', [pk]), ('confirm_delete_guide', [pk]), ('delete_guide', [pk]),
             ('home', []), ('login', []), ('seller_login', []), ('seller_verify', []),
             ('no_access', []),
@@ -441,16 +442,57 @@ class SellerDataTests(SellerBase):
         self.assertIsNone(error)
         return result
 
-    def test_import_matches_only_exact_normalized_names(self):
-        mariana = self.seller('Mariana', 'mariana@irritec.com')
+    def test_import_recognizes_flexible_names(self):
+        benja = self.seller('Benjamín Rojas Soto', 'brojas@irritec.com')
+        ventas4 = self.seller('Elena Vidal', 'ventas4@irritec.com')
+        vchile = self.seller('Víctor Muñoz', 'vmunoz@irritec.com')
+        SellerAlias.objects.create(seller=vchile, nombre='VChile')
+        expected = {
+            '  ANA   perez ': self.ana, 'Ana': self.ana, 'Benjamin': benja,
+            'rojas, benjamin': benja, 'Benjamin Andres Rojas Soto': benja,
+            'ventas4.': ventas4, 'vchile': vchile,
+            'ventas3.': None, 'Benja': None, 'An': None, '...': None, 'Ana Soto': None,
+        }
+        index = sellers.SellerIndex()
+        for name, seller in expected.items():
+            with self.subTest(name):
+                self.assertEqual(index.match(name), seller)
+
+    def test_partial_word_never_matches_another_person(self):
+        Seller.objects.all().delete()
+        self.seller('Mariana Lagos', 'm@irritec.com')
+        self.assertIsNone(sellers.SellerIndex().match('Ana'))
+
+    def test_ambiguous_or_inactive_names_are_not_linked(self):
+        self.seller('Ana Lagos', 'alagos@irritec.com', activo=False)
+        index = sellers.SellerIndex()
+        self.assertIsNone(index.match('Ana'))
+        self.assertIsNone(index.match('Ana Lagos'))
+        self.assertEqual(index.match('Ana Pérez'), self.ana)
+
+    def test_assigning_names_links_guides_and_is_remembered(self):
         result = self.import_rows(
-            ['1', '1-9', '  ANA   perez '], ['2', '1-9', 'Ana'], ['3', '1-9', 'mariana'])
-        by_number = {g.numero_guia: g for g in DispatchGuide.objects.all()}
-        self.assertEqual(by_number['1'].vendedor, self.ana)
-        self.assertIsNone(by_number['2'].vendedor)
-        self.assertEqual(by_number['2'].vendedor_nombre, 'Ana')
-        self.assertEqual(by_number['3'].vendedor, mariana)
-        self.assertEqual(result['vendedores_sin_vincular'], ['Ana'])
+            ['1', '1-9', 'ventas4.'], ['2', '1-9', 'ventas4.'], ['3', '1-9', 'ventas3.'])
+        self.assertEqual(result['vendedores_sin_vincular'], ['ventas3.', 'ventas4.'])
+        boss = User.objects.create_user('jefe')
+        boss.groups.add(Group.objects.get_or_create(name='Coordinador')[0])
+        self.client.force_login(boss)
+        url = reverse('link_sellers')
+        self.assertContains(self.client.get(url), 'ventas4.')
+        response = self.client.post(url, {
+            'nombre': ['ventas4.', 'ventas3.', 'inventado'],
+            'seller': [self.beto.pk, '', self.beto.pk]}, follow=True)
+        self.assertContains(response, '1 nombre(s) asignado(s) y 2 guía(s)')
+        self.assertEqual(DispatchGuide.objects.filter(vendedor=self.beto).count(), 2)
+        self.assertEqual(SellerAlias.objects.get().seller, self.beto)
+        result = self.import_rows(['4', '1-9', 'VENTAS4'])
+        self.assertEqual(result['vendedores_sin_vincular'], [])
+        self.assertEqual(DispatchGuide.objects.get(numero_guia='4').vendedor, self.beto)
+
+    def test_alias_cannot_belong_to_two_people(self):
+        SellerAlias.objects.create(seller=self.ana, nombre='ventas4.')
+        with self.assertRaisesMessage(ValidationError, 'ya pertenece a Ana Pérez'):
+            SellerAlias(seller=self.beto, nombre='Ventas4').full_clean()
 
     def test_import_does_not_guess_between_equivalent_names(self):
         self.seller('Ana Perez', 'ana2@irritec.com')
