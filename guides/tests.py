@@ -1,15 +1,20 @@
-from io import BytesIO
+from datetime import datetime, time, timedelta
+from io import BytesIO, StringIO
 import atexit
 import shutil
 import tempfile
 import uuid
+import zipfile
 from unittest.mock import patch
 
 from PIL import Image
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
+from openpyxl import Workbook
 from rest_framework.test import APIClient
 
 from .forms import UpdateGuideStateForm
@@ -21,6 +26,7 @@ from .photo_validation import (
     normalize_photos,
     validate_required_evidence,
 )
+from .views import _process_sheet
 from .workflows import allowed_state_values, validate_state_transition
 
 
@@ -488,3 +494,106 @@ class HeicPhotoFlowTests(TestCase):
         self.assertTrue(guide_photo.foto.name.endswith('.jpg'))
         self.assertTrue(evidence_photo.foto.name.endswith('.jpg'))
 
+
+class ResumenSemanalTests(TestCase):
+    COMMAND = 'guides.management.commands.enviar_resumen_semanal_transportistas'
+
+    def setUp(self):
+        self.carrier = User.objects.create_user('chofer', first_name='Juan')
+        self.customer = Client.objects.create(
+            rut='11111111-1', nombre='Cliente', direccion_facturacion='Calle 1'
+        )
+        hoy = timezone.localdate()
+        lunes_pasado = hoy - timedelta(days=hoy.weekday() + 7)
+        self.semana_pasada = timezone.make_aware(
+            datetime.combine(lunes_pasado + timedelta(days=2), time(12))
+        )
+
+    def crear_guia(self, numero, resultado, fecha):
+        """Guía con su etapa final y foto firmada, fechada en ``fecha``."""
+        guide = DispatchGuide.objects.create(
+            numero_guia=numero, cliente=self.customer,
+            direccion_entrega='Calle 1', transportista=self.carrier,
+            estado=resultado,
+        )
+        stage = GuideStage.objects.create(guia=guide, estado=resultado)
+        GuideStagePhoto.objects.create(
+            etapa=stage, foto='firmada.jpg', categoria='guia',
+            pdf_backup=f'https://example.com/{numero}.pdf',
+        )
+        # auto_now_add ignora valores explícitos: se fechan con update().
+        DispatchGuide.objects.filter(pk=guide.pk).update(fecha_creacion=fecha)
+        GuideStage.objects.filter(pk=stage.pk).update(timestamp=fecha)
+        return guide
+
+    def ejecutar_resumen(self):
+        with (
+            patch(f'{self.COMMAND}._fetch_bytes', return_value=b'%PDF'),
+            patch(
+                f'{self.COMMAND}.send_weekly_transportista_summary',
+                return_value=True,
+            ) as send,
+        ):
+            call_command('enviar_resumen_semanal_transportistas', stdout=StringIO())
+        return send
+
+    def test_includes_delivered_guides_already_closed_by_cron(self):
+        guide = self.crear_guia('100', 'entregada', self.semana_pasada)
+        call_command('cerrar_guias_vencidas', stdout=StringIO())
+        guide.refresh_from_db()
+        self.assertEqual(guide.estado, 'cerrada')
+
+        send = self.ejecutar_resumen()
+
+        send.assert_called_once()
+        self.assertEqual(
+            send.call_args.kwargs['resumen'],
+            [{'transportista': 'Juan', 'cantidad': 1, 'sin_pdf': []}],
+        )
+        with zipfile.ZipFile(BytesIO(send.call_args.args[0])) as zf:
+            self.assertEqual(zf.namelist(), ['Juan/100.pdf'])
+
+    def test_includes_delivered_guides_not_closed_yet(self):
+        self.crear_guia('101', 'entregada', self.semana_pasada)
+
+        send = self.ejecutar_resumen()
+
+        self.assertEqual(send.call_args.kwargs['resumen'][0]['cantidad'], 1)
+
+    def test_excludes_closed_rejections_and_other_weeks(self):
+        self.crear_guia('102', 'rechazada', self.semana_pasada)
+        self.crear_guia('103', 'entregada', self.semana_pasada - timedelta(days=7))
+        call_command('cerrar_guias_vencidas', stdout=StringIO())
+        self.crear_guia('104', 'entregada', timezone.now())
+
+        self.ejecutar_resumen().assert_not_called()
+
+
+class ImportacionExcelTests(TestCase):
+    def importar(self, cantidad):
+        Client.objects.create(
+            rut='11111111-1', nombre='Cliente', direccion_facturacion='Calle 1'
+        )
+        ws = Workbook().active
+        ws.append(['GUIA', 'RUT_CLIENTE'])
+        for numero in range(cantidad):
+            ws.append([f'G{numero}', '11111111-1'])
+        result, error = _process_sheet(ws, omitir_cr=True, actualizar=False)
+        self.assertIsNone(error)
+        return result
+
+    def assert_conteo(self, cantidad):
+        result = self.importar(cantidad)
+        self.assertEqual(result['creadas'], cantidad)
+        self.assertEqual(result['total'], cantidad)
+        self.assertEqual(DispatchGuide.objects.count(), cantidad)
+        self.assertEqual(GuideStage.objects.count(), cantidad)
+
+    def test_count_with_single_partial_batch(self):
+        self.assert_conteo(5)
+
+    def test_count_with_exact_batch(self):
+        self.assert_conteo(100)
+
+    def test_count_accumulates_across_batches(self):
+        self.assert_conteo(205)

@@ -1050,7 +1050,7 @@ def _process_sheet(ws, omitir_cr, actualizar):
             GuideStage(guia=g, estado=s, observaciones='Importada desde Excel ERP')
             for g, s in zip(created, estados_nuevas)
         ], batch_size=200)
-        creadas = len(created)
+        creadas += len(created)
 
     # ── Bulk update guías existentes ─────────────────────────────────────
     reingresadas = []  # numero_guia de guías rechazadas que vuelven al flujo activo

@@ -13,6 +13,10 @@ from guides.services import send_weekly_transportista_summary
 
 logger = logging.getLogger(__name__)
 
+# El cron cerrar_guias_vencidas pasa las guías entregadas a 'cerrada' antes de
+# que corra este resumen; siguen siendo entregas facturables.
+ESTADOS_FACTURABLES = ('entregada', 'cerrada')
+
 
 def _sanitize(name):
     safe = ''.join(c if c.isalnum() or c in '-_ ' else '_' for c in str(name)).strip()
@@ -48,7 +52,7 @@ class Command(BaseCommand):
                 estado='entregada',
                 timestamp__gte=start_dt,
                 timestamp__lt=end_dt,
-                guia__estado='entregada',
+                guia__estado__in=ESTADOS_FACTURABLES,
             )
             .select_related('guia', 'guia__transportista')
             .prefetch_related('fotos')
