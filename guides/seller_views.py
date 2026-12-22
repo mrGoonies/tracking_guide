@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .decorators import seller_required
-from .models import DispatchGuide, GuideStage
+from .models import DispatchGuide, GuideStage, GuideStagePhoto
 from .sellers import (
     DOMINIO_CORPORATIVO,
     DURACION_SESION,
@@ -30,6 +30,13 @@ from .utils import get_home_url_for_user
 GUIAS_POR_PAGINA = 20
 ESTADOS_ACTIVOS = ('emitida', 'asignada', 'en_ruta')
 ESTADOS_RESULTADO = ('entregada', 'rechazada')
+# Pestañas del listado y los estados visibles de cada una; None = todas.
+FILTROS = {
+    'activas': ESTADOS_ACTIVOS,
+    'entregadas': ('entregada',),
+    'rechazadas': ('rechazada',),
+    'todas': None,
+}
 
 
 # ── Ingreso ──────────────────────────────────────────────────────────────────
@@ -151,6 +158,21 @@ def _with_result(guides):
             When(estado__in=ESTADOS_ACTIVOS, then=Value(None)),
             default=Subquery(resultado.values('timestamp')[:1]),
         ),
+        resultado_id=Case(
+            When(estado__in=ESTADOS_ACTIVOS, then=Value(None)),
+            default=Subquery(resultado.values('pk')[:1]),
+        ),
+        resultado_obs=Case(
+            When(estado__in=ESTADOS_ACTIVOS, then=Value(None)),
+            default=Subquery(resultado.values('observaciones')[:1]),
+        ),
+    ).annotate(
+        # PDF de esa misma etapa, no de un intento de entrega anterior.
+        pdf_firmado=Subquery(
+            GuideStagePhoto.objects.filter(
+                etapa_id=OuterRef('resultado_id'), pdf_backup__gt=''
+            ).order_by('orden', 'pk').values('pdf_backup')[:1]
+        ),
     ).select_related('cliente', 'vendedor', 'transportista')
 
 
@@ -166,7 +188,9 @@ def seller_guides(request):
     guides = _with_result(visible_guides(request.seller))
 
     busqueda = request.GET.get('q', '').strip()
-    filtro = 'historial' if request.GET.get('filtro') == 'historial' else 'activas'
+    filtro = request.GET.get('filtro')
+    if filtro not in FILTROS:
+        filtro = 'activas'
     if busqueda:
         # La búsqueda ignora las pestañas y deja primero la coincidencia exacta.
         guides = guides.filter(
@@ -179,12 +203,15 @@ def seller_guides(request):
             )
         ).order_by('exacta', 'nv', '-fecha_creacion', '-pk')
         estados = ESTADOS_ACTIVOS + ESTADOS_RESULTADO
-    elif filtro == 'historial':
-        guides = guides.exclude(estado__in=ESTADOS_ACTIVOS).order_by('-fecha_creacion', '-pk')
-        estados = ESTADOS_RESULTADO
     else:
-        guides = guides.filter(estado__in=ESTADOS_ACTIVOS).order_by('-fecha_creacion', '-pk')
-        estados = ESTADOS_ACTIVOS
+        estados = FILTROS[filtro]
+        if estados:
+            guides = guides.filter(estado_visible__in=estados)
+        else:
+            estados = ESTADOS_ACTIVOS + ESTADOS_RESULTADO
+        # En entregadas y rechazadas, lo último resuelto primero.
+        orden = '-resultado_fecha' if filtro in ('entregadas', 'rechazadas') else '-fecha_creacion'
+        guides = guides.order_by(orden, '-pk')
 
     estado = request.GET.get('estado', '')
     if estado in estados:
@@ -207,6 +234,7 @@ def seller_guides(request):
     return render(request, 'guides/seller_guides.html', {
         'page': page,
         'filtro': filtro,
+        'pestanas': [(f, f.capitalize()) for f in FILTROS],
         'busqueda': busqueda,
         'estado': estado,
         'estado_choices': [c for c in DispatchGuide.STATUS_CHOICES if c[0] in estados],

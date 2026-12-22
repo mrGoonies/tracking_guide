@@ -351,9 +351,11 @@ class SellerListTests(SellerBase):
         self.guide('4', self.ana, estado='en_ruta')
         self.sign_in(self.ana)
         self.assertEqual(self.listed(), ['4'])
-        self.assertCountEqual(self.listed(filtro='historial'), ['1', '2', '3'])
-        self.assertEqual(self.listed(filtro='historial', estado='entregada'), ['1'])
-        self.assertEqual(self.listed(filtro='historial', estado='rechazada'), ['2'])
+        self.assertEqual(self.listed(filtro='entregadas'), ['1'])
+        self.assertEqual(self.listed(filtro='rechazadas'), ['2'])
+        self.assertCountEqual(self.listed(filtro='todas'), ['1', '2', '3', '4'])
+        self.assertEqual(self.listed(filtro='todas', estado='entregada'), ['1'])
+        self.assertEqual(self.listed(filtro='inventado'), ['4'])
         self.assertContains(
             self.client.get(reverse('seller_guide_detail', args=[ok.pk])),
             'badge-entregada')
@@ -386,6 +388,36 @@ class SellerListTests(SellerBase):
             'q=99&amp;estado=emitida&amp;page=2')
         with self.assertNumQueries(9):
             self.client.get(reverse('seller_guides'))
+
+    def finish(self, guide, estado, pdf=None, obs=None):
+        stage = GuideStage.objects.create(guia=guide, estado=estado, observaciones=obs)
+        GuideStagePhoto.objects.create(
+            etapa=stage, foto='f.jpg', categoria='guia', pdf_backup=pdf)
+        DispatchGuide.objects.filter(pk=guide.pk).update(estado=estado)
+
+    def test_finished_guides_show_pdf_and_rejection_reason_in_list(self):
+        # Rechazada, reingresada y luego entregada: vale solo el último resultado.
+        guide = self.guide('1', self.ana)
+        self.finish(guide, 'rechazada', 'https://example.com/rechazo.pdf', 'Cliente ausente')
+        self.sign_in(self.ana)
+        response = self.client.get(reverse('seller_guides'), {'filtro': 'rechazadas'})
+        self.assertContains(response, 'https://example.com/rechazo.pdf')
+        self.assertContains(response, 'Motivo: Cliente ausente')
+        self.finish(guide, 'entregada', 'https://example.com/entrega.pdf')
+        response = self.client.get(reverse('seller_guides'), {'filtro': 'entregadas'})
+        self.assertContains(response, 'https://example.com/entrega.pdf')
+        self.assertNotContains(response, 'rechazo.pdf')
+        self.assertNotContains(response, 'Cliente ausente')
+
+    def test_list_never_shows_outdated_pdf(self):
+        guide = self.guide('1', self.ana)
+        self.finish(guide, 'rechazada', 'https://example.com/viejo.pdf', 'Cliente ausente')
+        self.finish(guide, 'entregada')
+        self.sign_in(self.ana)
+        self.assertNotContains(
+            self.client.get(reverse('seller_guides'), {'filtro': 'entregadas'}), 'viejo.pdf')
+        DispatchGuide.objects.filter(pk=guide.pk).update(estado='asignada')
+        self.assertNotContains(self.client.get(reverse('seller_guides')), '.pdf')
 
     def test_detail_shows_photos_and_signed_pdf(self):
         guide = self.guide('1', self.ana, estado='entregada')

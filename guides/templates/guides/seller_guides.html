@@ -268,11 +268,16 @@
         .search .link, .pagination .link { display: inline-flex; align-items: center; min-height: 44px; }
         .results { font-size: 13px; color: var(--color-text-secondary); margin-bottom: 10px; }
 
-        a.guide-card { display: block; color: inherit; text-decoration: none; }
-        a.guide-card:hover { box-shadow: var(--shadow-md); }
+        .tabs { gap: 2px; }
+        .tab { padding-left: 4px; padding-right: 4px; }
+        .card-link { display: block; color: inherit; text-decoration: none; }
+        .card-link:hover { background: var(--color-surface-muted); }
+        .card-link:focus-visible { outline-offset: -3px; }
+        .card-foot { padding: 0 16px; border-top: 1px solid var(--color-border); }
+        .card-foot .link { display: inline-flex; align-items: center; min-height: 44px; }
         .card-top { gap: 10px; }
         .card-top > div { min-width: 0; overflow-wrap: anywhere; }
-        a.guide-card .info-list { margin-bottom: 0; gap: 4px; }
+        .card-link .info-list { margin-bottom: 0; gap: 4px; }
         .pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; color: var(--color-text-secondary); }
     </style>
 </head>
@@ -292,10 +297,10 @@
         </div>
 
         <nav class="tabs" aria-label="Filtrar guías">
-            <a href="?filtro=activas" class="tab {% if not busqueda and filtro == 'activas' %}active{% endif %}"
-               {% if not busqueda and filtro == 'activas' %}aria-current="page"{% endif %}>Activas</a>
-            <a href="?filtro=historial" class="tab {% if not busqueda and filtro == 'historial' %}active{% endif %}"
-               {% if not busqueda and filtro == 'historial' %}aria-current="page"{% endif %}>Historial</a>
+            {% for valor, etiqueta in pestanas %}
+            <a href="?filtro={{ valor }}" class="tab {% if not busqueda and filtro == valor %}active{% endif %}"
+               {% if not busqueda and filtro == valor %}aria-current="page"{% endif %}>{{ etiqueta }}</a>
+            {% endfor %}
         </nav>
         </div>
     </header>
@@ -319,6 +324,7 @@
                 <button type="submit" class="btn">Buscar</button>
             </div>
             <div class="search-row">
+                {% if estado_choices|length > 1 %}
                 <div class="search-field">
                     <label for="estado">Estado</label>
                     <select id="estado" name="estado" onchange="this.form.submit()">
@@ -328,6 +334,7 @@
                         {% endfor %}
                     </select>
                 </div>
+                {% endif %}
                 {% if emisores|length > 1 %}
                 <div class="search-field">
                     <label for="emisor">Emitida por</label>
@@ -346,10 +353,11 @@
         <div class="content">
             {% if page.object_list %}
             <p class="results">
-                {{ page.paginator.count }} guía{{ page.paginator.count|pluralize }}{% if busqueda %} para “{{ busqueda }}”, activas e historial{% endif %}
+                {{ page.paginator.count }} guía{{ page.paginator.count|pluralize }}{% if busqueda %} para “{{ busqueda }}”, en todos los estados{% endif %}
             </p>
             {% for guide in page %}
-            <a class="guide-card estado-{{ guide.estado_visible }}" href="{% url 'seller_guide_detail' guide.pk %}">
+            <article class="guide-card estado-{{ guide.estado_visible }}">
+                <a class="card-link" href="{% url 'seller_guide_detail' guide.pk %}">
                 <div class="card-body">
                     <div class="card-top">
                         <div>
@@ -365,10 +373,20 @@
                         {% elif guide.fecha_despacho %}
                         <div class="info-text">Despacho: {{ guide.fecha_despacho|date:"d/m/Y" }}</div>
                         {% endif %}
+                        {% if guide.estado_visible == 'rechazada' and guide.resultado_obs %}
+                        <div class="info-text">Motivo: {{ guide.resultado_obs|truncatechars:160 }}</div>
+                        {% endif %}
                         <div class="info-text">Emitida por {{ guide.vendedor.nombre }}</div>
                     </div>
                 </div>
-            </a>
+                </a>
+                {% if guide.pdf_firmado %}
+                <div class="card-foot">
+                    <a class="link" href="{{ guide.pdf_firmado }}" target="_blank" rel="noopener noreferrer"
+                       aria-label="Ver PDF firmado de la guía {{ guide.numero_guia }}">Ver guía firmada (PDF)</a>
+                </div>
+                {% endif %}
+            </article>
             {% endfor %}
 
             {% if page.has_other_pages %}
@@ -380,11 +398,11 @@
             {% endif %}
             {% else %}
             <div class="empty">
-                <div class="empty-title">{% if con_filtros %}Sin resultados{% elif filtro == 'activas' %}No hay guías activas{% else %}Sin historial aún{% endif %}</div>
+                <div class="empty-title">{% if con_filtros %}Sin resultados{% elif filtro == 'todas' %}Aún no hay guías{% else %}No hay guías {{ filtro }}{% endif %}</div>
                 <p class="empty-text">
                     {% if con_filtros %}Revisa el número o quita los filtros.
-                    {% elif filtro == 'activas' %}Las guías entregadas o rechazadas están en Historial.
-                    {% else %}Aquí verás las guías entregadas o rechazadas.{% endif %}
+                    {% elif filtro == 'activas' %}Revisa las pestañas Entregadas y Rechazadas.
+                    {% else %}Aquí aparecerán cuando las haya.{% endif %}
                 </p>
             </div>
             {% endif %}
